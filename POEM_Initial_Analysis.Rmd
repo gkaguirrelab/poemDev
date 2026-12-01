@@ -1,0 +1,344 @@
+---
+title: "POEM_Initial_Analysis"
+output:
+  html_document: default
+  pdf_document: default
+date: "2026-12-01"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# POEM PROJECT
+Initial Data Processing and Validation
+
+Project: Penn Online Evaluation of Migraine
+Data: POEM_v3.1 from April 11, 2024
+Dataset name: POEM_v3.1_April 11, 2024_12.18.csv
+
+# WORKSPACE SETUP
+
+Clear existing objects
+```{r}
+rm(list = ls())
+```
+
+Set working directory (should be project folder including POEM_v3.1_April 11, 2024_12.18.csv and poemAnalysis_v3_1_working.r)
+```{r}
+getwd()
+```
+
+Load packages (if not already installed, use install.packages())
+```{r echo = TRUE, results = 'hide'}
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+```
+
+Import POEM survey reponse dataset
+```{r echo = TRUE, results = 'hide'}
+poem_data <- readr::read_csv("/Users/briannastrauss/Desktop/POEM_Research/POEM_v3.1_April 11, 2024_12.18.csv") 
+```
+
+Check that csv was imported correctly
+```{r echo = TRUE, results = 'hide'}
+head(poem_data)
+dim(poem_data) # 389 rows, 146 columns
+names(poem_data)
+str(poem_data)
+```
+
+
+# PROCESS DATA
+
+Source R analysis script (which was converted from MATLAB)
+```{r echo = TRUE, results = 'hide'}
+source("poemAnalysis_v3_1_working.r")
+```
+
+Run POEM processing function
+```{r echo = TRUE, results = 'hide'}
+out <- poemAnalysis_v3_1("/Users/briannastrauss/Desktop/POEM_Research/POEM_v3.1_April 11, 2024_12.18.csv")
+```
+```{r echo=TRUE, eval=TRUE}
+names(out)
+```
+
+Extract processed datasets
+```{r}
+poem <- out$T            #transformed data
+results <- out$Results   #summary results
+diagnoses <- out$Dx     #diagnostic classifications
+```
+
+
+# INITIAL DATASET CHECKS
+
+Dataset dimensions
+```{r echo=TRUE, eval=TRUE}
+dim(poem)
+dim(results)
+dim(diagnoses)
+```
+
+Number of participants
+Note: Analysis removes 1 entry (R_2E719TtsU04geAV) because they answered "No, I made a mistake and would like to retake this survey"
+```{r echo=TRUE, eval=TRUE}
+nrow(poem)
+```
+
+Number of variables
+```{r echo=TRUE, eval=TRUE}
+ncol(poem)
+```
+
+Check variable names
+```{r echo=TRUE, eval=TRUE}
+names(results)
+```
+
+Check diagnostic classifications
+```{r echo=TRUE, eval=TRUE}
+table(results$DxFull, useNA = "ifany")
+```
+
+```{r echo=TRUE, eval=TRUE}
+table(results$DxSimple, useNA = "ifany")
+```
+
+
+# DATA QUALITY CHECKS
+
+Age distribution
+```{r echo=TRUE, eval=TRUE}
+summary(results$Age)
+```
+
+Identify potentially implausible ages
+NOTE: A participant (R_3qy42tAMzYe6j6N) put their age down incorrectly as 558 but it seems like it should be 58. For now this is being neglected and calculatiosn moves forward with this age included.
+```{r echo=TRUE, eval=TRUE}
+results %>%
+  filter(Age > 100 | Age < 18) %>%
+  select(Age)
+```
+
+Missing values in key outcome variables
+```{r echo=TRUE, eval=TRUE}
+colSums(is.na(results[
+  c("PseudoVLSQ8", "AllodyniaScore", "LightSensScore")
+]))
+```
+
+Descriptive statistics for key scores
+```{r echo=TRUE, eval=TRUE}
+summary(results$PseudoVLSQ8)
+```
+```{r echo=TRUE, eval=TRUE}
+summary(results$AllodyniaScore)
+```
+```{r echo=TRUE, eval=TRUE}
+summary(results$LightSensScore)
+```
+
+
+# CORRELATION:
+
+PSEUDO-VLSQ-8 AND THERASPECS
+
+Pearson correlation
+```{r echo=TRUE, eval=TRUE}
+vlsq_theraspecs_test <- cor.test(
+  results$PseudoVLSQ8,
+  results$LightSensScore,
+  method = "pearson"
+)
+```
+
+```{r echo=TRUE, eval=TRUE}
+vlsq_theraspecs_test
+```
+The Pearson correlation between the Pseudo-VLSQ-8 score and TheraSpecs photophobia score was approximately r = 0.958
+95% CI: 0.948–0.965, p < 0.001, n = 386 
+
+
+
+Scatterplot
+```{r echo=TRUE, eval=TRUE}
+plot(
+  results$LightSensScore,
+  results$PseudoVLSQ8,
+  xlab = "TheraSpecs Photophobia Score",
+  ylab = "Pseudo-VLSQ-8 Score",
+  main = "Association Between Pseudo-VLSQ-8 and TheraSpecs",
+  pch = 19,
+  col = rgb(0.5, 0.2, 0.7, 0.4)
+)
+#Add regression line
+abline(
+  lm(PseudoVLSQ8 ~ LightSensScore, data = results),
+  lwd = 2
+)
+```
+
+
+# DIAGNOSTIC GROUPS
+
+### Group descriptions for this portion:
+* HAF = headache-free participants = no headache = 28
+* Migraine = definite migraine with or without aura = migraine w/out aura + migraine w/aura = 69 + 220 = 289
+* Probable migraine and other diagnoses excluded (= probable migraine w/out aura + probable migraine w/aura + non-migraine headache = 20 + 25 + 24 = 69) 
+
+```{r echo=TRUE, eval=TRUE}
+results <- results %>%
+  mutate(
+    DxGroup = case_when(
+      DxFull == "no headache" ~ "HAF",
+      DxFull %in% c(
+        "migraine w/out aura",
+        "migraine w/aura"
+      ) ~ "migraine",
+      TRUE ~ NA_character_
+    )
+  )
+```
+
+Check group sizes
+```{r echo=TRUE, eval=TRUE}
+table(results$DxGroup, useNA = "ifany")
+```
+
+
+# DESCRIPTIVE STATISTICS
+
+PSEUDO-VLSQ-8 BY GROUP
+
+```{r echo=TRUE, eval=TRUE}
+group_summary <- results %>%
+  filter(!is.na(DxGroup)) %>%
+  group_by(DxGroup) %>%
+  summarise(
+    n = n(),
+    mean = mean(PseudoVLSQ8, na.rm = TRUE),
+    sd = sd(PseudoVLSQ8, na.rm = TRUE),
+    median = median(PseudoVLSQ8, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+
+```{r echo=TRUE, eval=TRUE}
+group_summary
+```
+
+
+GROUP COMPARISON: WELCH TWO-SAMPLE T-TEST
+```{r echo=TRUE, eval=TRUE}
+group_test <- t.test(
+  PseudoVLSQ8 ~ DxGroup,
+  data = results %>% filter(!is.na(DxGroup))
+)
+```
+```{r echo=TRUE, eval=TRUE}
+group_test
+```
+
+
+# PSEUDO-VLSQ-8 DISTRIBUTION
+
+GROUPED FREQUENCY PLOT
+
+Group scores into four-point intervals
+```{r echo=TRUE, eval=TRUE}
+plot_data <- results %>%
+  filter(!is.na(DxGroup)) %>%
+  mutate(
+    ScoreBin = floor((PseudoVLSQ8 - 8) / 4) * 4 + 10
+  ) %>%
+  count(DxGroup, ScoreBin, name = "n") %>%
+  tidyr::complete(
+    DxGroup,
+    ScoreBin = seq(10, 38, 4),
+    fill = list(n = 0)
+  ) %>%
+  group_by(DxGroup) %>%
+  mutate(
+    percentage = n / sum(n) * 100
+  ) %>%
+  ungroup()
+```
+
+Plot
+```{r echo=TRUE, eval=TRUE}
+vlsq_distribution_plot <- ggplot(
+  plot_data,
+  aes(
+    x = ScoreBin,
+    y = percentage,
+    color = DxGroup,
+    group = DxGroup
+  )
+) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3) +
+  scale_color_manual(
+    values = c(
+      "HAF" = "grey55",
+      "migraine" = "#B66AB9"
+    ),
+    breaks = c("HAF", "migraine"),
+    labels = c(
+      "HAF, n=28",
+      "migr, n=289"
+    )
+  ) +
+  scale_x_continuous(
+    limits = c(6, 42),
+    breaks = seq(10, 38, 4)
+  ) +
+  labs(
+    title = "PseudoVLSQ8",
+    x = "pseudo-VLSQ-8",
+    y = "Percentage of participants",
+    color = NULL
+  ) +
+  theme_classic(base_size = 15) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold"
+    ),
+    legend.position = "top"
+  )
+vlsq_distribution_plot
+```
+
+
+Save plot
+```{r echo=TRUE, eval=TRUE}
+ggsave(
+  "PseudoVLSQ8_by_Diagnostic_Group.png",
+  plot = vlsq_distribution_plot,
+  width = 10,
+  height = 7,
+  dpi = 300
+)
+```
+
+
+
+# Next steps:
+* Compare and validate R outputs against original MATLAB outputs
+* Review variables in depth
+* Review scoring algorithms/analysis
+
+# Investigate additional research questions such as:
+* Light and touch sensitivity for migrane with and without aura (using VLSQ-8)
+* Participant demographics
+* Location data variation and light sensitivity
+* Hours of daylight, temperature, humidity, barometric pressure
+* Characteristics of headache free people with high VLSQ-8 scores
+* Possibly an index of “aura” severity
+
+
+
